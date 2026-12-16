@@ -2,14 +2,18 @@
 """Generate a Word problem-analysis report from a Markdown file.
 
 Usage:
-    python generate_report.py <input.md> [--out PATH] [--template PATH] [--overwrite]
+    python generate_report.py <input.md> [--out PATH] [--template PATH]
+                              [--generic] [--overwrite]
 
-By default, builds a clean neutral document with a cover, revision history,
-TOC field, styled headings/tables, and photo placeholders.
+By default, uses the bundled neutralized V1.6 report template under
+``assets/``, which keeps the V1.6 layout (cover styling, revision table,
+header rule, page numbering) without company names, logos, watermarks,
+or staff details.
 
 ``--template`` is optional and only for user-supplied templates compatible
-with this layout: table 0 is a 4-row cover table and table 1 is a 7-column
-revision-history table with a header row and a data row.
+with this layout: table 0 is a cover table and table 1 is a 7-column
+revision-history table with a header row and a data row. ``--generic``
+builds a minimal plain document instead of using the bundled template.
 """
 import argparse
 import datetime
@@ -20,6 +24,7 @@ import shutil
 import sys
 
 from docx import Document
+from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -30,6 +35,11 @@ for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
 
 REPORT_TYPE = "问题说明报告"
+BUNDLED_TEMPLATE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "assets",
+    "报告模板.docx",
+)
 
 # --- MD helpers ----------------------------------------------------------
 def parse_header(text):
@@ -127,26 +137,17 @@ def split_sections(md_text):
             target["blocks"].append({"kind": "para", "text": stripped})
     return chapters
 
-CHAPTER_MAP = [
-    ("问题描述", "二"),
-    ("排查过程", "三"),
-    ("原因分析", "四"),
-    ("解决措施", "五"),
-    ("长期措施", "六"),
-    ("长期预防措施", "六"),
-]
-
-def map_chapter(raw):
-    for key, num in CHAPTER_MAP:
-        if raw == key or raw.startswith(key):
-            cn = {"二": 2, "三": 3, "四": 4, "五": 5, "六": 6}[num]
-            return cn, num, (raw if raw in ("长期预防措施",) else key)
-    return None
-
-CN_NUMS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
+def strip_numbering(title):
+    s = title.strip()
+    s = re.sub(r"^第[一二三四五六七八九十百0-9]+[章节]\s*", "", s)
+    s = re.sub(r"^[一二三四五六七八九十]+[、.．]\s*", "", s)
+    s = re.sub(r"^\d+(?:\.\d+)+\s*", "", s)
+    s = re.sub(r"^\d+[.、]\s*", "", s)
+    s = re.sub(r"^\d+\s+", "", s)
+    return s.strip()
 
 # --- docx helpers ---------------------------------------------------------
-def set_font(run, cn="仿宋_GB2312", en="Times New Roman", size=Pt(16), bold=False, color=None):
+def set_font(run, cn="宋体", en="Times New Roman", size=Pt(12), bold=False, color=None):
     run.font.name = en
     run.font.size = size
     run.font.bold = bold
@@ -160,99 +161,161 @@ def set_font(run, cn="仿宋_GB2312", en="Times New Roman", size=Pt(16), bold=Fa
     rFonts.set(qn("w:ascii"), en)
     rFonts.set(qn("w:hAnsi"), en)
     rFonts.set(qn("w:eastAsia"), cn)
+    rFonts.set(qn("w:cs"), en)
 
-def set_spacing(p, before=0, after=0, exact=28.9):
-    pf = p.paragraph_format
-    pf.space_before = Pt(before)
-    pf.space_after = Pt(after)
-    if exact:
-        pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY
-        pf.line_spacing = Pt(exact)
-
-def set_indent(p, cm=0.81):
-    p.paragraph_format.first_line_indent = Cm(cm)
-
-def outline(p, level):
-    pPr = p._p.get_or_add_pPr()
-    el = OxmlElement("w:outlineLvl")
-    el.set(qn("w:val"), str(level))
-    pPr.append(el)
+def heading_has_numbering(doc, style_name):
+    try:
+        style = doc.styles[style_name]
+    except KeyError:
+        return False
+    pPr = style.element.find(qn("w:pPr"))
+    return pPr is not None and pPr.find(qn("w:numPr")) is not None
 
 def add_h1(doc, text):
-    p = doc.add_paragraph()
     try:
-        p.style = doc.styles["Heading 1"]
-    except Exception:
-        pass
-    r = p.add_run(text)
-    set_font(r, cn="黑体", bold=True)
-    set_spacing(p, before=14, after=7)
-    outline(p, 0)
+        p = doc.add_paragraph(text, style="Heading 1")
+    except KeyError:
+        p = doc.add_paragraph()
+        r = p.add_run(text)
+        set_font(r, cn="黑体", size=Pt(18), bold=True)
     return p
 
 def add_h2(doc, text):
-    p = doc.add_paragraph()
     try:
-        p.style = doc.styles["Heading 2"]
-    except Exception:
-        pass
-    r = p.add_run(text)
-    set_font(r, cn="楷体_GB2312", bold=True)
-    set_spacing(p, before=7, after=3)
-    outline(p, 1)
+        p = doc.add_paragraph(text, style="Heading 2")
+    except KeyError:
+        p = doc.add_paragraph()
+        r = p.add_run(text)
+        set_font(r, cn="黑体", size=Pt(16), bold=False)
     return p
 
 def add_body(doc, text, indent=True):
-    p = doc.add_paragraph()
-    r = p.add_run(text)
-    set_font(r)
-    set_spacing(p)
-    if indent:
-        set_indent(p)
-    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    try:
+        p = doc.add_paragraph(style="Normal")
+    except KeyError:
+        p = doc.add_paragraph()
+    p.add_run(text)
+    if not indent:
+        p.paragraph_format.first_line_indent = Cm(0)
     return p
 
 def add_bold_field(doc, label, value):
-    p = doc.add_paragraph()
+    try:
+        p = doc.add_paragraph(style="Normal")
+    except KeyError:
+        p = doc.add_paragraph()
     r1 = p.add_run(f"{label}：")
-    set_font(r1, bold=True)
+    r1.font.bold = True
     r2 = p.add_run(value)
-    set_font(r2)
-    set_spacing(p)
-    set_indent(p)
-    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     return p
 
+def set_cell_bottom_border(cell, sz="8"):
+    tcPr = cell._tc.get_or_add_tcPr()
+    borders = tcPr.find(qn("w:tcBorders"))
+    if borders is None:
+        borders = OxmlElement("w:tcBorders")
+        tcPr.append(borders)
+    bottom = borders.find(qn("w:bottom"))
+    if bottom is None:
+        bottom = OxmlElement("w:bottom")
+        borders.append(bottom)
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), sz)
+    bottom.set(qn("w:space"), "0")
+    bottom.set(qn("w:color"), "000000")
+
 def add_table(doc, headers, rows, widths=None, size=None):
+    ncol = len(headers)
+    if ncol == 0:
+        return None
     if size is None:
-        size = 14 if len(headers) <= 4 else (12 if len(headers) <= 7 else 9)
-    t = doc.add_table(rows=1 + len(rows), cols=len(headers))
-    t.style = "Table Grid"
+        size = 10.5 if ncol <= 4 else (9 if ncol <= 6 else 8)
+    total_twips = 8192
     if widths is None:
-        ncol = len(headers)
-        first_cm = 15.6 * (0.40 if ncol <= 5 else 0.22)
-        rest_cm = (15.6 - first_cm) / max(ncol - 1, 1)
-        widths = [Cm(first_cm)] + [Cm(rest_cm)] * (ncol - 1)
+        weights = [1.0] * ncol
+        if ncol >= 3:
+            weights[0] = 0.6 if headers[0] in ("序号", "编号", "ID", "版本") else 1.45
+            if any(k in headers[-1] for k in ("说明", "备注", "验证", "用途")):
+                weights[-1] = 1.2
+        col_twips = [int(total_twips * w / sum(weights)) for w in weights]
+        col_twips[-1] += total_twips - sum(col_twips)
+    else:
+        col_twips = [int(w.twips) for w in widths]
+        total_twips = sum(col_twips)
+
+    t = doc.add_table(rows=1 + len(rows), cols=ncol)
+    t.style = None
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
-    for ci, h in enumerate(headers):
-        cell = t.rows[0].cells[ci]
-        cell.width = widths[ci]
-        p = cell.paragraphs[0]
-        r = p.add_run(h)
-        set_font(r, cn="黑体", size=Pt(size), bold=True)
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
-        cell.vertical_alignment = 1  # center
-    for ri, row in enumerate(rows):
-        for ci, val in enumerate(row):
-            cell = t.rows[ri + 1].cells[ci]
-            cell.width = widths[ci]
+
+    tblPr = t._tbl.tblPr
+    for tag in ("w:tblBorders", "w:tblLayout", "w:tblCellMar", "w:tblW", "w:jc"):
+        old = tblPr.find(qn(tag))
+        if old is not None:
+            tblPr.remove(old)
+    tblW = OxmlElement("w:tblW")
+    tblW.set(qn("w:w"), str(total_twips))
+    tblW.set(qn("w:type"), "dxa")
+    tblPr.append(tblW)
+    jc = OxmlElement("w:jc")
+    jc.set(qn("w:val"), "center")
+    tblPr.append(jc)
+    borders = OxmlElement("w:tblBorders")
+    for side, val, sz in [
+        ("top", "single", "12"), ("left", "none", "0"), ("bottom", "single", "12"),
+        ("right", "none", "0"), ("insideH", "none", "0"), ("insideV", "none", "0"),
+    ]:
+        b = OxmlElement(f"w:{side}")
+        b.set(qn("w:val"), val)
+        b.set(qn("w:sz"), sz)
+        b.set(qn("w:space"), "0")
+        b.set(qn("w:color"), "000000" if val == "single" else "auto")
+        borders.append(b)
+    tblPr.append(borders)
+    layout = OxmlElement("w:tblLayout")
+    layout.set(qn("w:type"), "fixed")
+    tblPr.append(layout)
+    margins = OxmlElement("w:tblCellMar")
+    for side, w in [("top", "0"), ("left", "108"), ("bottom", "0"), ("right", "108")]:
+        e = OxmlElement(f"w:{side}")
+        e.set(qn("w:w"), w)
+        e.set(qn("w:type"), "dxa")
+        margins.append(e)
+    tblPr.append(margins)
+
+    grid = t._tbl.find(qn("w:tblGrid"))
+    if grid is not None:
+        for gc, w in zip(grid.findall(qn("w:gridCol")), col_twips):
+            gc.set(qn("w:w"), str(w))
+
+    def fill_row(row_idx, values, is_header):
+        trPr = t.rows[row_idx]._tr.get_or_add_trPr()
+        trPr.append(OxmlElement("w:cantSplit"))
+        if is_header:
+            trPr.append(OxmlElement("w:tblHeader"))
+        row_jc = OxmlElement("w:jc")
+        row_jc.set(qn("w:val"), "center")
+        trPr.append(row_jc)
+        for ci in range(ncol):
+            val = values[ci] if ci < len(values) else ""
+            cell = t.cell(row_idx, ci)
+            cell.width = Pt(col_twips[ci] / 20)
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            if is_header:
+                set_cell_bottom_border(cell, sz="8")
             p = cell.paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if is_header or len(str(val)) <= 20 else WD_ALIGN_PARAGRAPH.LEFT
+            pf = p.paragraph_format
+            pf.first_line_indent = Cm(0)
+            pf.space_before = Pt(3)
+            pf.space_after = Pt(3)
+            pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
             r = p.add_run(str(val))
-            set_font(r, size=Pt(size))
-            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-            p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
-            cell.vertical_alignment = 1
+            set_font(r, cn="宋体", en="宋体", size=Pt(size), bold=is_header)
+
+    fill_row(0, headers, True)
+    for ri, row in enumerate(rows, 1):
+        fill_row(ri, row, False)
     return t
 
 def find_photo(md_dir, name):
@@ -279,18 +342,31 @@ def add_photo_block(doc, md_dir, src, alt):
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     pf = p.paragraph_format
     pf.space_before = Pt(6)
-    pf.space_after = Pt(6)
+    pf.space_after = Pt(3 if img and alt else 6)
     pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    pf.first_line_indent = Cm(0)
+    pf.keep_with_next = bool(img and alt)
     if img:
         r = p.add_run()
         try:
-            r.add_picture(img, width=Cm(13))
+            r.add_picture(img, width=Cm(14.45))
         except Exception as exc:  # corrupted image file
             t = p.add_run(f"【待补充照片：{alt}（文件损坏）】")
-            set_font(t, size=Pt(14), color=RGBColor(0xFF, 0x99, 0x00))
+            set_font(t, size=Pt(10.5), color=RGBColor(0xFF, 0x99, 0x00))
+        else:
+            if alt:
+                cap = doc.add_paragraph()
+                cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                cpf = cap.paragraph_format
+                cpf.first_line_indent = Cm(0)
+                cpf.space_before = Pt(0)
+                cpf.space_after = Pt(6)
+                cpf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+                cr = cap.add_run(alt)
+                set_font(cr, cn="宋体", en="宋体", size=Pt(10.5))
         return
     r = p.add_run(f"【待补充照片：{alt}】")
-    set_font(r, size=Pt(14), color=RGBColor(0xFF, 0x99, 0x00))
+    set_font(r, size=Pt(10.5), color=RGBColor(0xFF, 0x99, 0x00))
     pPr = p._p.get_or_add_pPr()
     pBdr = OxmlElement("w:pBdr")
     for side in ("top", "left", "bottom", "right"):
@@ -304,6 +380,10 @@ def add_photo_block(doc, md_dir, src, alt):
 
 def add_page_break(doc):
     p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(0)
+    p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
     r = p.add_run()
     br = OxmlElement("w:br")
     br.set(qn("w:type"), "page")
@@ -313,9 +393,18 @@ def add_toc(doc):
     # 目录域。注意：不要在 separate 与 end 之间放占位文字——Word 更新域后
     # 该文字会残留在目录末尾，逐页核对时会被当成多余一行。
     p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    pf = p.paragraph_format
+    pf.first_line_indent = Cm(0)
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(0)
+    pPr = p._p.get_or_add_pPr()
+    ind = OxmlElement("w:ind")
+    ind.set(qn("w:firstLine"), "0")
+    ind.set(qn("w:firstLineChars"), "0")
+    pPr.append(ind)
     r = p.add_run()
-    set_font(r, size=Pt(12))
-    fld_begin = OxmlElement("w:fldChar"); fld_begin.set(qn("w:fldCharType"), "begin")
+    fld_begin = OxmlElement("w:fldChar"); fld_begin.set(qn("w:fldCharType"), "begin"); fld_begin.set(qn("w:dirty"), "true")
     instr = OxmlElement("w:instrText"); instr.set(qn("xml:space"), "preserve")
     instr.text = ' TOC \\o "1-2" \\h \\z \\u '
     fld_sep = OxmlElement("w:fldChar"); fld_sep.set(qn("w:fldCharType"), "separate")
@@ -325,37 +414,79 @@ def add_toc(doc):
     r._element.append(fld_sep)
     r._element.append(fld_end)
 
+def unique_cells(table):
+    seen = set()
+    for row in table.rows:
+        for cell in row.cells:
+            key = id(cell._tc)
+            if key not in seen:
+                seen.add(key)
+                yield cell
+
+def clear_cell_runs(cell):
+    for p in cell.paragraphs:
+        for r in p.runs:
+            r.text = ""
+
 def cell_set(cell, text):
     p = cell.paragraphs[0]
     if p.runs:
         p.runs[0].text = text
-        p.runs[0].font.bold = False
-        p.runs[0].font.size = Pt(14)
+        for extra in p.runs[1:]:
+            extra._element.getparent().remove(extra._element)
     else:
         r = p.add_run(text)
-        r.font.name = "Times New Roman"
-        r.font.size = Pt(14)
-        rPr = r._element.get_or_add_rPr()
+        set_font(r, cn="宋体", en="宋体", size=Pt(10.5), bold=False)
+
+def configure_generic_styles(doc):
+    styles = [
+        ("Normal", "宋体", 12, False, 3.5, 5.0, 1.5, True),
+        ("Heading 1", "黑体", 18, True, 5.0, 5.0, 1.5, False),
+        ("Heading 2", "黑体", 16, False, 2.5, 2.5, 1.5, False),
+        ("Heading 3", "楷体_GB2312", 14, True, 2.5, 2.5, 1.5, False),
+    ]
+    for name, cn, size, bold, before, after, line, indent in styles:
+        try:
+            st = doc.styles[name]
+        except KeyError:
+            continue
+        st.font.name = "Times New Roman"
+        st.font.size = Pt(size)
+        st.font.bold = bold
+        st.font.color.rgb = RGBColor(0, 0, 0)
+        rPr = st.element.get_or_add_rPr()
         rFonts = rPr.find(qn("w:rFonts"))
         if rFonts is None:
             rFonts = OxmlElement("w:rFonts")
             rPr.insert(0, rFonts)
-        rFonts.set(qn("w:eastAsia"), "仿宋_GB2312")
+        rFonts.set(qn("w:ascii"), "Times New Roman")
+        rFonts.set(qn("w:hAnsi"), "Times New Roman")
+        rFonts.set(qn("w:eastAsia"), cn)
+        pf = st.paragraph_format
+        pf.space_before = Pt(before)
+        pf.space_after = Pt(after)
+        pf.line_spacing = line
+        pf.first_line_indent = Cm(0.85) if indent else Cm(0)
+        pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY if indent else WD_ALIGN_PARAGRAPH.LEFT
+        pf.keep_with_next = not indent
 
 def create_generic_document():
     """Create a neutral, brand-free report base with compatible cover/history tables."""
     doc = Document()
+    configure_generic_styles(doc)
     section = doc.sections[0]
     section.page_width = Cm(21.0)
     section.page_height = Cm(29.7)
-    section.top_margin = Cm(3.7)
-    section.bottom_margin = Cm(3.5)
-    section.left_margin = Cm(2.8)
-    section.right_margin = Cm(2.6)
+    section.top_margin = Cm(2.54)
+    section.bottom_margin = Cm(2.54)
+    section.left_margin = Cm(3.17)
+    section.right_margin = Cm(3.17)
+    section.header_distance = Cm(1.5)
+    section.footer_distance = Cm(1.5)
 
-    cover = doc.add_table(rows=4, cols=3)
+    cover = doc.add_table(rows=5, cols=3)
     cover.autofit = False
-    cover_widths = [Cm(0.5), Cm(0.5), Cm(14.6)]
+    cover_widths = [Cm(0.5), Cm(0.5), Cm(14.2)]
     for column, width in zip(cover.columns, cover_widths):
         column.width = width
     for row in cover.rows:
@@ -363,39 +494,43 @@ def create_generic_document():
             cell.width = width
     title_cell = cover.rows[0].cells[2]
     p0 = title_cell.paragraphs[0]
-    p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r0 = p0.add_run("文档标题")
-    set_font(r0, cn="黑体", size=Pt(28), bold=True)
+    p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    r0 = p0.add_run("产品名称")
+    set_font(r0, cn="黑体", size=Pt(32), bold=True, color=RGBColor(0x82, 0x4C, 0xBF))
     p1 = title_cell.add_paragraph()
-    p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r1 = p1.add_run("副标题")
-    set_font(r1, cn="黑体", size=Pt(26), bold=True)
+    p1.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    r1 = p1.add_run("全过程测试报告")
+    set_font(r1, cn="黑体", size=Pt(32), bold=True, color=RGBColor(0x82, 0x4C, 0xBF))
 
     info_cell = cover.rows[3].cells[2]
     info_p = info_cell.paragraphs[0]
-    info_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    info_p.alignment = WD_ALIGN_PARAGRAPH.LEFT
     ir = info_p.add_run("编制人员：待填写")
-    set_font(ir, size=Pt(14))
+    set_font(ir, size=Pt(15))
     date_p = info_cell.add_paragraph()
-    date_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    date_p.alignment = WD_ALIGN_PARAGRAPH.LEFT
     dr = date_p.add_run("编制日期：待填写")
-    set_font(dr, size=Pt(14))
+    set_font(dr, size=Pt(15))
+    org_p = info_cell.add_paragraph()
+    org_p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    org_r = org_p.add_run("编制单位：待填写")
+    set_font(org_r, size=Pt(15))
 
     add_page_break(doc)
 
     history = doc.add_table(rows=2, cols=7)
-    history.style = "Table Grid"
-    headers = ["文档版本", "变化状态", "使用状态", "修改简述", "修订人", "审核人", "修订日期"]
+    history.style = None
+    headers = ["版本", "变更", "状态", "修改简述", "修订人", "审核人", "修订日期"]
     values = ["V1.0", "C", "正常", "创建文档", "待填写", "待填写", "待填写"]
     for ci, (header, value) in enumerate(zip(headers, values)):
         hp = history.rows[0].cells[ci].paragraphs[0]
         hp.alignment = WD_ALIGN_PARAGRAPH.CENTER
         hr = hp.add_run(header)
-        set_font(hr, cn="黑体", size=Pt(10.5), bold=True)
+        set_font(hr, cn="宋体", en="宋体", size=Pt(10.5), bold=True)
         vp = history.rows[1].cells[ci].paragraphs[0]
         vp.alignment = WD_ALIGN_PARAGRAPH.CENTER
         vr = vp.add_run(value)
-        set_font(vr, size=Pt(10.5))
+        set_font(vr, cn="宋体", en="宋体", size=Pt(10.5))
     return doc
 
 # --- main ----------------------------------------------------------------
@@ -403,6 +538,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("md_path")
     ap.add_argument("--template", default=None, help="optional compatible user-supplied .docx template")
+    ap.add_argument("--generic", action="store_true", help="ignore the bundled report template and use a minimal plain layout")
     ap.add_argument("--out", default=None, help="override output file path")
     ap.add_argument("--overwrite", action="store_true", help="allow replacing an existing output file")
     args = ap.parse_args()
@@ -425,6 +561,7 @@ def main():
     environment = fields.get("环境条件", "")
     author = fields.get("编制人员") or personnel or "待填写"
     reviewer = fields.get("审核人员") or fields.get("审核人") or "待填写"
+    organization = fields.get("编制单位") or fields.get("单位") or "待填写"
 
     try:
         d = datetime.datetime.strptime(test_date_raw, "%Y-%m-%d")
@@ -433,6 +570,8 @@ def main():
     except Exception:
         test_date = test_date_raw
         cover_date = test_date_raw.replace("-", "/")
+    if not cover_date:
+        cover_date = "待填写"
 
     # --- output location: same folder as the MD file (or --out override)
     base_name = doc_name
@@ -444,8 +583,22 @@ def main():
     if os.path.exists(out_path) and not args.overwrite:
         ap.error(f"output exists: {out_path} (pass --overwrite to replace intentionally)")
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+
+    if args.template and args.generic:
+        ap.error("--template and --generic cannot be used together")
+    template = None
     if args.template:
         template = os.path.abspath(args.template)
+        template_label = template
+    elif not args.generic and os.path.isfile(BUNDLED_TEMPLATE):
+        template = BUNDLED_TEMPLATE
+        template_label = "bundled neutral report template"
+    elif args.generic:
+        template_label = "generic plain layout"
+    else:
+        ap.error(f"bundled template not found: {BUNDLED_TEMPLATE} (pass --generic to use the plain layout)")
+
+    if template:
         if not os.path.isfile(template):
             ap.error(f"template not found: {template}")
         if os.path.abspath(out_path) == template:
@@ -466,16 +619,43 @@ def main():
     base_no_space = re.sub(r"\s+", "", base_wo_type)
     issue = base_no_space.replace(prod_no_space, "") if prod_no_space and prod_no_space in base_no_space else ""
     line2 = (issue + report_type) if issue else report_type
+    subtitle = fields.get("副标题") or fields.get("报告副标题") or ""
 
-    title_cell = cover.rows[0].cells[2]
-    paras = [p for p in title_cell.paragraphs if p.runs]
-    if len(paras) >= 2:
-        paras[0].runs[0].text = prod_short
-        paras[1].runs[0].text = line2
-        # 副标题可能较长，压到 26pt 避免换行溢出
-        paras[1].runs[0].font.size = Pt(26)
+    cover_cells = list(unique_cells(cover))
+    title_cell = next(
+        (c for c in cover_cells if any(k in c.text for k in ("产品名称", "文档标题", "全过程测试报告"))),
+        cover.rows[0].cells[min(2, len(cover.rows[0].cells) - 1)],
+    )
+    title_paras = [p for p in title_cell.paragraphs if p.runs]
+    if len(title_paras) == 1:
+        runs = title_paras[0].runs
+        if runs:
+            runs[0].text = f"{prod_short}\n{line2}".strip()
+            for extra in runs[1:]:
+                extra._element.getparent().remove(extra._element)
+    elif len(title_paras) >= 2:
+        for para, text in ((title_paras[0], prod_short), (title_paras[1], line2)):
+            para.runs[0].text = text
+            for extra in para.runs[1:]:
+                extra._element.getparent().remove(extra._element)
+    elif title_paras:
+        title_paras[0].runs[0].text = f"{prod_short} {line2}".strip()
 
-    info_cell = cover.rows[3].cells[2]
+    subtitle_cell = next(
+        (c for c in cover_cells if c is not title_cell and any(k in c.text for k in ("功能、网络与道路性测试", "副标题"))),
+        None,
+    )
+    if subtitle_cell is not None:
+        for p in subtitle_cell.paragraphs:
+            if p.runs:
+                p.runs[0].text = subtitle
+                for extra in p.runs[1:]:
+                    extra._element.getparent().remove(extra._element)
+
+    info_cell = next(
+        (c for c in cover_cells if any(k in c.text for k in ("汇报人员", "编制人员", "汇报日期", "编制日期"))),
+        cover.rows[min(3, len(cover.rows) - 1)].cells[min(2, len(cover.rows[0].cells) - 1)],
+    )
     for p in info_cell.paragraphs:
         for r in p.runs:
             if any(key in r.text for key in ("汇报人员", "编制人员", "编制人")):
@@ -483,78 +663,64 @@ def main():
             elif any(key in r.text for key in ("汇报日期", "编制日期")):
                 r.text = f"编制日期：{cover_date}"
 
+    for cell in cover_cells:
+        for p in cell.paragraphs:
+            for r in p.runs:
+                if "编制单位" in r.text:
+                    r.text = f"编制单位：{organization}"
+
     # Revision history ----------------------------------------------------
     vh = doc.tables[1]
+    for row in vh.rows[1:]:
+        for cell in row.cells:
+            clear_cell_runs(cell)
     cell_set(vh.rows[1].cells[0], f"V{version}")
     cell_set(vh.rows[1].cells[1], "C")
     cell_set(vh.rows[1].cells[2], "正常")
     cell_set(vh.rows[1].cells[3], "创建文档")
     cell_set(vh.rows[1].cells[4], author)
     cell_set(vh.rows[1].cells[5], reviewer)
-    cell_set(vh.rows[1].cells[6], test_date)
+    cell_set(vh.rows[1].cells[6], test_date or "待填写")
 
-    # Strip original body after revision table ---------------------------
+    # Strip template TOC/body while keeping version-history notes (V1.6 layout)
     body = doc.element.body
     vh_el = doc.tables[1]._tbl
     children = list(body)
     vh_idx = children.index(vh_el)
-    for child in children[vh_idx + 1:]:
+    last_keep = vh_idx
+    for i in range(vh_idx + 1, len(children)):
+        txt = "".join(t.text or "" for t in children[i].iter(qn("w:t")))
+        if "如果是多个审核人或进行多人评审" in txt:
+            last_keep = i
+    for child in children[last_keep + 1:]:
         tag = child.tag.split("}")[-1]
         if tag != "sectPr":
             body.remove(child)
 
-    add_page_break(doc)
-    # TOC page
+    # TOC page (start on a new page; no extra blank paragraph)
     tp = doc.add_paragraph()
     tp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    tp.paragraph_format.page_break_before = True
+    tp.paragraph_format.first_line_indent = Cm(0)
+    tp.paragraph_format.space_before = Pt(0)
+    tp.paragraph_format.space_after = Pt(12)
+    tp.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
     tr = tp.add_run("目  录")
-    set_font(tr, cn="黑体", bold=True)
-    set_spacing(tp, after=12)
+    set_font(tr, cn="黑体", size=Pt(14), bold=True)
     add_toc(doc)
-    add_page_break(doc)
 
-    # Chapter 1: overview info table -------------------------------------
-    add_h1(doc, "一、概述")
-    add_table(doc, ["项目", "内容"], [
-        ["产品名称", product_name],
-        ["报告类型", report_type],
-        ["测试日期", test_date or "待填写"],
-        ["地点", location or "待填写"],
-        ["编制人员", author],
-        ["审核人员", reviewer],
-        ["环境条件", environment or "待填写"],
-        ["文档版本", f"V{version}"],
-    ])
-    doc.add_paragraph()
-
-    # Remaining chapters --------------------------------------------------
+    # Chapters ------------------------------------------------------------
     chapters = split_sections(md_text)
-    used_nums = set()
-    for ch in chapters:
-        mapped = map_chapter(ch["raw"])
-        if not mapped:
-            continue
-        order, num, display = mapped
-        used_nums.add(num)
-        add_h1(doc, f"{num}、{display}")
+    has_overview = bool(chapters) and any(
+        key in strip_numbering(chapters[0]["raw"])
+        for key in ("概述", "总体结论")
+    )
+    chapter_items = chapters if has_overview else [{"raw": "概述", "blocks": [], "_overview": True}] + chapters
+    auto_h1 = heading_has_numbering(doc, "Heading 1")
+    auto_h2 = heading_has_numbering(doc, "Heading 2")
 
-        sub_idx = 0
-        for blk in ch["blocks"]:
-            if blk["kind"] == "sub":
-                sub_idx += 1
-                add_h2(doc, f"{order}.{sub_idx} {blk['title']}")
-                for sb in blk["blocks"]:
-                    if sb["kind"] in ("para", "num", "list"):
-                        add_body(doc, sb["text"])
-                    elif sb["kind"] == "pagebreak":
-                        add_page_break(doc)
-                    elif sb["kind"] == "table":
-                        add_table(doc, sb["headers"], sb["rows"])
-                    elif sb["kind"] == "bold":
-                        add_bold_field(doc, sb["label"], sb["value"])
-                    elif sb["kind"] == "image":
-                        add_photo_block(doc, md_dir, sb["src"], sb["alt"])
-                continue
+    def render_blocks(blocks):
+        for blk in blocks:
             if blk["kind"] in ("para", "num", "list"):
                 add_body(doc, blk["text"])
             elif blk["kind"] == "pagebreak":
@@ -566,11 +732,45 @@ def main():
             elif blk["kind"] == "image":
                 add_photo_block(doc, md_dir, blk["src"], blk["alt"])
 
+    for chapter_idx, ch in enumerate(chapter_items, 1):
+        chapter_title = strip_numbering(ch["raw"])
+        h1 = add_h1(doc, chapter_title if auto_h1 else f"{chapter_idx} {chapter_title}")
+        h1.paragraph_format.page_break_before = True
+        if ch.get("_overview"):
+            add_table(doc, ["项目", "内容"], [
+                ["产品名称", product_name],
+                ["报告类型", report_type],
+                ["测试日期", test_date or "待填写"],
+                ["地点", location or "待填写"],
+                ["编制人员", author],
+                ["审核人员", reviewer],
+                ["环境条件", environment or "待填写"],
+                ["文档版本", f"V{version}"],
+            ])
+            continue
+
+        sub_idx = 0
+        remaining = []
+        for blk in ch["blocks"]:
+            if blk["kind"] == "sub":
+                if remaining:
+                    render_blocks(remaining)
+                    remaining = []
+                sub_idx += 1
+                sub_title = strip_numbering(blk["title"])
+                add_h2(doc, sub_title if auto_h2 else f"{chapter_idx}.{sub_idx} {sub_title}")
+                render_blocks(blk["blocks"])
+            else:
+                remaining.append(blk)
+        if remaining:
+            render_blocks(remaining)
+
     doc.save(out_path)
     print(f"Report saved: {out_path}")
     print(f"Product : {product_name}")
     print(f"Version : V{version}")
     print(f"Cover   : {prod_short} / {line2}")
+    print(f"Layout  : {template_label}")
 
 if __name__ == "__main__":
     main()
