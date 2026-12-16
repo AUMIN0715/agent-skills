@@ -1,4 +1,4 @@
 interface:
   display_name: "测试大纲、正式文档与问题报告生成"
-  short_description: "按用户模板或中性通用版式生成、增量改版测试大纲、问题报告与技术文档，含目录、附录、分页与逐页复核"
-  default_prompt: "Use $test-report-generator to turn my inputs into an editable test outline, problem-analysis report, or technical document with a refreshed TOC and verified pagination."
+  short_description: "按公司 V1.6 模板生成或增量改版报告、技术简介、技术文档与测试大纲，保留公司页眉水印并逐页复核"
+  default_prompt: "Use $test-report-generator to turn my project inputs into a company V1.6-formatted report, technical introduction, or test document with company header and watermark."

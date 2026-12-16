@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Generate a Word problem-analysis report from a Markdown file.
+"""Generate a company-styled V1.6 Word document from a Markdown file.
 
 Usage:
     python generate_report.py <input.md> [--out PATH] [--template PATH]
                               [--generic] [--overwrite]
 
-By default, uses the bundled neutralized V1.6 report template under
-``assets/``, which keeps the V1.6 layout (cover styling, revision table,
-header rule, page numbering) without company names, logos, watermarks,
-or staff details.
+By default, uses the bundled company V1.6 template under ``assets/``,
+which keeps the V1.6 cover styling, revision table, company header/logo,
+watermark and page numbering, with real report data cleared and
+placeholder fields shown as ``XX``.
 
 ``--template`` is optional and only for user-supplied templates compatible
 with this layout: table 0 is a cover table and table 1 is a 7-column
@@ -35,10 +35,12 @@ for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
 
 REPORT_TYPE = "问题说明报告"
+PLACEHOLDER = "XX"
+COMPANY_NAME = "南京北路智控科技股份有限公司"
 BUNDLED_TEMPLATE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "assets",
-    "报告模板.docx",
+    "公司模板_V1.6.docx",
 )
 
 # --- MD helpers ----------------------------------------------------------
@@ -471,7 +473,7 @@ def configure_generic_styles(doc):
         pf.keep_with_next = not indent
 
 def create_generic_document():
-    """Create a neutral, brand-free report base with compatible cover/history tables."""
+    """Create a minimal, brand-free report base with compatible cover/history tables."""
     doc = Document()
     configure_generic_styles(doc)
     section = doc.sections[0]
@@ -559,9 +561,10 @@ def main():
     location = fields.get("地点", "")
     personnel = fields.get("测试人员", "")
     environment = fields.get("环境条件", "")
-    author = fields.get("编制人员") or personnel or "待填写"
-    reviewer = fields.get("审核人员") or fields.get("审核人") or "待填写"
-    organization = fields.get("编制单位") or fields.get("单位") or "待填写"
+    author = fields.get("编制人员") or personnel or PLACEHOLDER
+    reviewer = fields.get("审核人员") or fields.get("审核人") or PLACEHOLDER
+    organization_override = fields.get("编制单位") or fields.get("单位") or ""
+    organization = organization_override or COMPANY_NAME
 
     try:
         d = datetime.datetime.strptime(test_date_raw, "%Y-%m-%d")
@@ -571,7 +574,7 @@ def main():
         test_date = test_date_raw
         cover_date = test_date_raw.replace("-", "/")
     if not cover_date:
-        cover_date = "待填写"
+        cover_date = PLACEHOLDER
 
     # --- output location: same folder as the MD file (or --out override)
     base_name = doc_name
@@ -592,7 +595,7 @@ def main():
         template_label = template
     elif not args.generic and os.path.isfile(BUNDLED_TEMPLATE):
         template = BUNDLED_TEMPLATE
-        template_label = "bundled neutral report template"
+        template_label = "bundled company V1.6 report template"
     elif args.generic:
         template_label = "generic plain layout"
     else:
@@ -611,14 +614,7 @@ def main():
     # Cover title -------------------------------------------------------
     cover = doc.tables[0]
     prod_short = product_name.split("，")[0].split(",")[0].strip()
-    # build line2 from remainder / report type
-    base_wo_type = doc_name
-    for suf in ("_V" + version, report_type):
-        base_wo_type = base_wo_type.replace(suf, "")
-    prod_no_space = re.sub(r"\s+", "", prod_short)
-    base_no_space = re.sub(r"\s+", "", base_wo_type)
-    issue = base_no_space.replace(prod_no_space, "") if prod_no_space and prod_no_space in base_no_space else ""
-    line2 = (issue + report_type) if issue else report_type
+    line2 = fields.get("报告名称") or fields.get("文档名称") or report_type
     subtitle = fields.get("副标题") or fields.get("报告副标题") or ""
 
     cover_cells = list(unique_cells(cover))
@@ -668,6 +664,8 @@ def main():
             for r in p.runs:
                 if "编制单位" in r.text:
                     r.text = f"编制单位：{organization}"
+                elif organization_override and r.text.strip() == COMPANY_NAME:
+                    r.text = organization
 
     # Revision history ----------------------------------------------------
     vh = doc.tables[1]
@@ -680,7 +678,7 @@ def main():
     cell_set(vh.rows[1].cells[3], "创建文档")
     cell_set(vh.rows[1].cells[4], author)
     cell_set(vh.rows[1].cells[5], reviewer)
-    cell_set(vh.rows[1].cells[6], test_date or "待填写")
+    cell_set(vh.rows[1].cells[6], test_date or PLACEHOLDER)
 
     # Strip template TOC/body while keeping version-history notes (V1.6 layout)
     body = doc.element.body
@@ -740,11 +738,11 @@ def main():
             add_table(doc, ["项目", "内容"], [
                 ["产品名称", product_name],
                 ["报告类型", report_type],
-                ["测试日期", test_date or "待填写"],
-                ["地点", location or "待填写"],
+                ["测试日期", test_date or PLACEHOLDER],
+                ["地点", location or PLACEHOLDER],
                 ["编制人员", author],
                 ["审核人员", reviewer],
-                ["环境条件", environment or "待填写"],
+                ["环境条件", environment or PLACEHOLDER],
                 ["文档版本", f"V{version}"],
             ])
             continue

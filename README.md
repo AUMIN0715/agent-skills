@@ -1,19 +1,19 @@
 # Agent Skills
 
-个人可复用 AI Agent Skills 合集（公开脱敏版）。
+可复用 AI Agent Skills 合集。
 
 ## 已发布 Skills
 
 | Skill | 用途 | 入口 |
 |:---|:---|:---|
-| `test-report-generator` | 生成或增量改版问题分析报告、测试大纲、技术说明等可编辑 Word 文档；内置脱敏的 V1.6 全过程测试报告版式样板，含自动目录、修改历史、三线表与页码，也可切换极简布局或用户自带兼容模板 | [`skills/test-report-generator/SKILL.md`](skills/test-report-generator/SKILL.md) |
+| `test-report-generator` | 生成或增量改版问题分析报告、全过程测试报告、技术简介、操作手册、测试大纲等可编辑 Word 文档；默认使用公司 V1.6 母版，含公司封面、页眉 Logo、水印、自动目录、修改历史、三线表与页码，也可切换极简布局或用户授权提供的兼容模板 | [`skills/test-report-generator/SKILL.md`](skills/test-report-generator/SKILL.md) |
 
 ## 仓库结构
 
 - `skills/<skill-name>/SKILL.md`：Skill 入口说明
 - `skills/<skill-name>/scripts/`：可复用脚本（可选）
 - `skills/<skill-name>/references/`：参考资料（可选）
-- `skills/<skill-name>/examples/`：脱敏或合成示例（可选）
+- `skills/<skill-name>/examples/`：合成示例（可选）
 
 ## 使用方式
 
@@ -22,13 +22,13 @@
 
 ### test-report-generator 快速上手
 
-内置 `assets/报告模板.docx` 是脱敏后的 V1.6 全过程测试报告版式，不含公司名、Logo、水印、人名、车型或真实测试数据。在 `skills/test-report-generator/` 目录下运行：
+内置 `assets/公司模板_V1.6.docx` 是公司 V1.6 正式文档母版，保留公司名称、封面蓝紫橙配色、页眉 Logo、水印、修改历史、目录、三线表和页码；真实报告数据已清空，车型、人员、日期等槽位默认使用 `XX`。在 `skills/test-report-generator/` 目录下运行：
 
 ```powershell
-# 默认：使用内置脱敏 V1.6 模板
+# 默认：使用内置公司 V1.6 模板
 python scripts/generate_report.py examples/DEMO-01温控执行器问题说明报告.md --out DEMO-01_V1.0.docx
 
-# 可选：极简无品牌布局 / 使用授权且兼容的自带模板
+# 可选：极简无品牌布局 / 使用用户提供且授权使用的兼容模板
 python scripts/generate_report.py examples/DEMO-01温控执行器问题说明报告.md --out DEMO-generic.docx --generic
 python scripts/generate_report.py examples/DEMO-01温控执行器问题说明报告.md --out DEMO-custom.docx --template <template.docx>
 ```
@@ -37,10 +37,10 @@ python scripts/generate_report.py examples/DEMO-01温控执行器问题说明报
 
 ## 发布标准
 
-- 不包含公司内部资料、客户信息、私有模板、真实测试原始数据或密钥。
+- 不包含真实人名、客户信息、真实测试原始数据、内部路径或密钥；公司模板仅保留经确认可发布的通用版式。
 - 每个 Skill 提供用途、依赖环境、安装方式、快速上手示例、输出说明和限制。
 - 脚本和配置使用相对路径，开箱示例可以独立运行。
 
 ## 许可
 
-本项目采用 [MIT License](LICENSE)。
+代码与脚本采用 [MIT License](LICENSE)。公司名称、Logo、水印等品牌元素不包含在 MIT 授权范围内，仅限获授权人员用于公司业务文档。
