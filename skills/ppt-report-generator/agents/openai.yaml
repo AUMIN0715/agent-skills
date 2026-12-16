@@ -1,0 +1,7 @@
+interface:
+  display_name: "技术汇报 PPT 生成"
+  short_description: "用白底深蓝技术汇报风格制作可编辑流程、培训、数据与科普演示"
+  brand_color: "#1D5FA7"
+  default_prompt: "Use $ppt-report-generator to turn these source materials into an editable company-style technical report deck."
+policy:
+  allow_implicit_invocation: true

@@ -7,6 +7,7 @@
 | Skill | 用途 | 入口 |
 |:---|:---|:---|
 | `test-report-generator` | 生成或增量改版问题分析报告、全过程测试报告、技术简介、操作手册、测试大纲等可编辑 Word 文档；默认使用公司 V1.6 母版，含公司封面、页眉 Logo、水印、自动目录、修改历史、三线表与页码，也可切换极简布局或用户授权提供的兼容模板 | [`skills/test-report-generator/SKILL.md`](skills/test-report-generator/SKILL.md) |
+| `ppt-report-generator` | 生成可编辑技术汇报、培训、项目介绍、数据汇报和科普 PPT；内置白底深蓝、细边框、四色阶段编码、原生流程图与表格的视觉基线 | [`skills/ppt-report-generator/SKILL.md`](skills/ppt-report-generator/SKILL.md) |
 
 ## 仓库结构
 
@@ -38,6 +39,8 @@ npx --yes skills add AUMIN0715/agent-skills --skill test-report-generator --glob
 
 更新时请删除旧的 `test-report-generator` 整个目录，再从本仓库重新下载同名目录放到原技能目录；如果使用 Git 克隆，在仓库根目录执行 `git pull` 后，将最新的 `skills/test-report-generator` 重新复制到技能目录。不要只替换单个脚本，以免留下旧模板。
 
+`ppt-report-generator` 也使用同一套更新方式：删除旧的同名目录后重新安装，或 `git pull` 后复制最新目录。
+
 ### test-report-generator 快速上手
 
 内置 `assets/公司模板_V1.6.docx` 是公司 V1.6 正式文档母版，保留公司名称、封面蓝紫橙配色、页眉 Logo、水印、修改历史与文档样式；旧报告正文和目录缓存已清空，车型、人员、日期等槽位默认使用 `XX`，生成时自动重建目录、正文、三线表与页码。在 `skills/test-report-generator/` 目录下运行：
@@ -52,6 +55,27 @@ python scripts/generate_report.py examples/DEMO-01温控执行器问题说明报
 ```
 
 生成后可用 `scripts/finalize_docx.ps1` 更新目录和页码，并导出内部预览 PDF。原始模板与旧版本文件不会被覆盖。
+
+### ppt-report-generator 快速上手
+
+安装：
+
+```powershell
+npx --yes skills add AUMIN0715/agent-skills --skill ppt-report-generator --global --copy --yes
+```
+
+把资料或主题交给 Agent，并说明汇报类型、页数、正式输出位置和是否需要公司 Logo。默认输出 16:9 可编辑 `.pptx`，流程、表格、卡片、时间轴和图表均为 PowerPoint 原生对象。
+
+Skill 内包含：
+
+- `references/visual-system.md`：色板、字号、边距和版式
+- `references/deck-patterns.md`：流程 / 培训 / 项目 / 数据 / 科普页面节奏
+- `references/build-workflow.md`：`python-pptx` 生成与排错
+- `scripts/validate_pptx.py`：页数、空文本、占位词检查
+- `scripts/render_pptx.ps1`：用 PowerPoint 导出逐页 PNG
+- `assets/company-logo.png` 与 `assets/template_blank.pptx`：可选品牌资产
+
+依赖 `python-pptx`；导出 PNG 需要 Windows 上的 Microsoft PowerPoint。
 
 ## 发布标准
 
