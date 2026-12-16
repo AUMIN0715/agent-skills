@@ -17,6 +17,18 @@
 
 ## 使用方式
 
+### 一键安装（推荐）
+
+新电脑或已安装旧版，都可以直接使用 `skills` CLI 安装或覆盖更新到用户级技能目录：
+
+```powershell
+npx --yes skills add AUMIN0715/agent-skills --skill test-report-generator --global --copy --yes
+```
+
+检测到已安装版本时会提示覆盖并更新为最新版。仅安装到当前项目时，把 `--global` 换成 `--project`，技能会安装到项目的 `.agents/skills/test-report-generator/`。安装后重启 Agent 或新开会话即可使用。
+
+### 手动安装
+
 1. 将目标 Skill 目录复制到你的 Agent 技能目录（常见为 `.agents/skills/` 或 `.codex/skills/`，具体以所用 Agent 为准）。
 2. 按该 Skill 的 `SKILL.md` 与示例运行。`test-report-generator` 的 Python 脚本依赖 `python-docx`；使用 Word 自动刷新目录需要 Windows 上的 Microsoft Word。
 
