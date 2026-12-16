@@ -20,9 +20,15 @@
 1. 将目标 Skill 目录复制到你的 Agent 技能目录（常见为 `.agents/skills/` 或 `.codex/skills/`，具体以所用 Agent 为准）。
 2. 按该 Skill 的 `SKILL.md` 与示例运行。`test-report-generator` 的 Python 脚本依赖 `python-docx`；使用 Word 自动刷新目录需要 Windows 上的 Microsoft Word。
 
+### 更新已下载的旧版
+
+本仓库不会自动覆盖已经复制到本机或 Agent 技能目录中的副本。旧版使用中性模板 `assets/报告模板.docx`，新版已改用公司 V1.6 母版 `assets/公司模板_V1.6.docx`。
+
+更新时请删除旧的 `test-report-generator` 整个目录，再从本仓库重新下载同名目录放到原技能目录；如果使用 Git 克隆，在仓库根目录执行 `git pull` 后，将最新的 `skills/test-report-generator` 重新复制到技能目录。不要只替换单个脚本，以免留下旧模板。
+
 ### test-report-generator 快速上手
 
-内置 `assets/公司模板_V1.6.docx` 是公司 V1.6 正式文档母版，保留公司名称、封面蓝紫橙配色、页眉 Logo、水印、修改历史、目录、三线表和页码；真实报告数据已清空，车型、人员、日期等槽位默认使用 `XX`。在 `skills/test-report-generator/` 目录下运行：
+内置 `assets/公司模板_V1.6.docx` 是公司 V1.6 正式文档母版，保留公司名称、封面蓝紫橙配色、页眉 Logo、水印、修改历史与文档样式；旧报告正文和目录缓存已清空，车型、人员、日期等槽位默认使用 `XX`，生成时自动重建目录、正文、三线表与页码。在 `skills/test-report-generator/` 目录下运行：
 
 ```powershell
 # 默认：使用内置公司 V1.6 模板
